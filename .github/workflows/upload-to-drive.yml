@@ -1,0 +1,67 @@
+name: Upload Repo Files to Google Drive
+
+on:
+  push:
+    branches: ["main"]
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install Google API client
+        run: |
+          pip install google-api-python-client google-auth google-auth-httplib2 google-auth-oauthlib
+
+      - name: Upload to Google Drive
+        env:
+          GDRIVE_KEY: ${{ secrets.GDRIVE_KEY }}
+          GDRIVE_FOLDER_ID: "12QMwR-QR6afOSE3MoYYicr-l7met_cq4"
+        run: |
+          echo "$GDRIVE_KEY" > key.json
+
+          python - << 'EOF'
+          import os
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaFileUpload
+
+          creds = service_account.Credentials.from_service_account_file(
+              "key.json",
+              scopes=["https://www.googleapis.com/auth/drive"]
+          )
+          service = build("drive", "v3", credentials=creds)
+
+          folder_id = os.environ["GDRIVE_FOLDER_ID"]
+
+          # Walk all files
+          for root, dirs, files in os.walk("."):
+              # Skip Git internals & workflows
+              if ".git" in root or ".github" in root:
+                  continue
+
+              for file in files:
+                  path = os.path.join(root, file)
+                  rel = os.path.relpath(path)
+
+                  print("Uploading:", rel)
+
+                  file_metadata = {
+                      "name": rel,
+                      "parents": [folder_id]
+                  }
+                  media = MediaFileUpload(path)
+
+                  service.files().create(
+                      body=file_metadata,
+                      media_body=media
+                  ).execute()
+          EOF
